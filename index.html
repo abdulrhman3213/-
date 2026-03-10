@@ -1,0 +1,1166 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>MedMaster System</title>
+    
+    <link rel="manifest" href="./manifest.json">
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <script src="https://unpkg.com/lucide@latest"></script>
+    
+    <script src="https://cdn.jsdelivr.net/npm/localforage@1.10.0/dist/localforage.min.js"></script>
+
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <meta name="theme-color" content="#fefce8">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="MedMaster">
+    <link rel="apple-touch-icon" href="https://cdn-icons-png.flaticon.com/512/3209/3209074.png">
+    <link rel="icon" type="image/png" href="https://cdn-icons-png.flaticon.com/512/3209/3209074.png">
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+        body {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            background-color: #fefce8;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+            overflow-x: hidden;
+        }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-thumb { background-color: #cbd5e1; border-radius: 10px; }
+        ::-webkit-scrollbar-track { background-color: transparent; }
+        .prose img { max-width: 100%; height: auto; border-radius: 0.5rem; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel" data-type="module">
+        const { useState, useRef, useEffect, useCallback } = React;
+
+        // -------------------------------------------------------------------
+        // 🚀 SMART ICON COMPONENT
+        // -------------------------------------------------------------------
+        const Icon = ({ name, className = '', size = 24, fill = 'none' }) => {
+            const spanRef = useRef(null);
+            useEffect(() => {
+                if (spanRef.current && window.lucide) {
+                    spanRef.current.innerHTML = `<i data-lucide="${name}" class="${className}" style="width: ${size}px; height: ${size}px;" fill="${fill}"></i>`;
+                    window.lucide.createIcons({ root: spanRef.current });
+                }
+            }, [name, className, size, fill]);
+            return <span ref={spanRef} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}></span>;
+        };
+
+        // -------------------------------------------------------------------
+        // MAIN APP COMPONENT
+        // -------------------------------------------------------------------
+        const App = () => {
+            const [data, setData] = useState(null);
+            const [isLoaded, setIsLoaded] = useState(false);
+            
+            const [activeSection, setActiveSection] = useState('usmle1');
+            const [activeModule, setActiveModule] = useState(null);
+            const [activeBlock, setActiveBlock] = useState(null);
+            const [expandedModules, setExpandedModules] = useState({});
+
+            const [modal, setModal] = useState({ isOpen: false, type: '', sectionId: '', moduleId: '', blockId: '', title: '' });
+            const [modalInput, setModalInput] = useState('');
+
+            const genId = () => Math.random().toString(36).substr(2, 9);
+
+            // Load Data from IndexedDB via LocalForage (Bypasses the 5MB localStorage limit)
+            useEffect(() => {
+                localforage.getItem('medmaster_unlimited_db').then((savedData) => {
+                    if (savedData) {
+                        setData(savedData);
+                    } else {
+                        setData({
+                            'usmle1': { id: 'usmle1', title: 'USMLE Step 1', modules: [] },
+                            'clinical': { id: 'clinical', title: 'Clinical', modules: [] }
+                        });
+                    }
+                    setIsLoaded(true);
+                }).catch(err => {
+                    console.error("Error loading data from DB", err);
+                    setData({
+                        'usmle1': { id: 'usmle1', title: 'USMLE Step 1', modules: [] },
+                        'clinical': { id: 'clinical', title: 'Clinical', modules: [] }
+                    });
+                    setIsLoaded(true);
+                });
+            }, []);
+
+            // Save Data to IndexedDB
+            useEffect(() => {
+                if (isLoaded && data) {
+                    localforage.setItem('medmaster_unlimited_db', data).catch(err => {
+                        console.error("Storage error:", err);
+                        alert("حدث خطأ غير متوقع أثناء الحفظ.");
+                    });
+                }
+            }, [data, isLoaded]);
+
+            const openModuleModal = (sectionId) => {
+                setModal({ isOpen: true, type: 'module', sectionId, moduleId: '', blockId: '', title: 'Enter Module Name:' });
+                setModalInput('');
+            };
+
+            const openBlockModal = (sectionId, moduleId) => {
+                setModal({ isOpen: true, type: 'block', sectionId, moduleId, blockId: '', title: 'Enter Block Name:' });
+                setModalInput('');
+            };
+
+            const openNodeModal = (blockId) => {
+                setModal({ isOpen: true, type: 'node', sectionId: '', moduleId: '', blockId, title: 'Enter Node Name:' });
+                setModalInput('');
+            };
+
+            const handleModalSubmit = (e) => {
+                e.preventDefault();
+                if (!modalInput.trim()) return;
+                
+                if (modal.type === 'module') {
+                    setData(prev => {
+                        const newData = { ...prev };
+                        newData[modal.sectionId].modules.push({ id: genId(), title: modalInput.trim(), blocks: [] });
+                        return newData;
+                    });
+                } else if (modal.type === 'block') {
+                    setData(prev => {
+                        const newData = { ...prev };
+                        const modIndex = newData[modal.sectionId].modules.findIndex(m => m.id === modal.moduleId);
+                        const newBlock = { id: genId(), title: modalInput.trim(), nodes: [] };
+                        newData[modal.sectionId].modules[modIndex].blocks.push(newBlock);
+                        setActiveBlock(newBlock);
+                        return newData;
+                    });
+                    setExpandedModules(prev => ({ ...prev, [modal.moduleId]: true }));
+                } else if (modal.type === 'node') {
+                    setData(prev => {
+                        const newData = { ...prev };
+                        const section = newData[activeSection];
+                        for (let m of section.modules) {
+                            const bIndex = m.blocks.findIndex(b => b.id === modal.blockId);
+                            if (bIndex !== -1) {
+                                const newNode = {
+                                    id: genId(),
+                                    title: modalInput.trim(),
+                                    notes: [],
+                                    mindmap: { nodes: [], edges: [] },
+                                    files: [],
+                                    drawings: [],
+                                    audio: []
+                                };
+                                m.blocks[bIndex].nodes.push(newNode);
+                                break;
+                            }
+                        }
+                        return newData;
+                    });
+                }
+                setModal({ isOpen: false, type: '', sectionId: '', moduleId: '', blockId: '', title: '' });
+            };
+
+            const updateNodeData = useCallback((blockId, nodeId, field, value) => {
+                setData(prev => {
+                    const newData = { ...prev };
+                    for (const sectionKey of Object.keys(newData)) {
+                        const section = newData[sectionKey];
+                        for (let m of section.modules) {
+                            const b = m.blocks.find(b => b.id === blockId);
+                            if (b) {
+                                const n = b.nodes.find(n => n.id === nodeId);
+                                if (n) {
+                                    n[field] = value;
+                                }
+                                break;
+                            }
+                        }
+                    }
+                    return newData;
+                });
+            }, []);
+
+            const toggleModule = (moduleId) => {
+                setExpandedModules(prev => ({ ...prev, [moduleId]: !prev[moduleId] }));
+            };
+
+            if (!isLoaded) {
+                return (
+                    <div className="flex h-screen items-center justify-center bg-yellow-50/50">
+                        <div className="flex flex-col items-center text-blue-600 gap-4">
+                            <Icon name="folder" size={48} className="animate-pulse" />
+                            <h2 className="text-xl font-bold">Loading Database...</h2>
+                        </div>
+                    </div>
+                );
+            }
+
+            let currentBlockObj = null;
+            if (activeBlock) {
+                const section = data[activeSection];
+                for (let m of section.modules) {
+                    const b = m.blocks.find(b => b.id === activeBlock.id);
+                    if (b) currentBlockObj = b;
+                }
+            }
+
+            return (
+                <div className="flex h-screen w-full bg-yellow-50/30 text-slate-900 font-sans overflow-hidden">
+                    {/* SIDEBAR */}
+                    <div className="w-72 bg-yellow-50 text-slate-800 flex flex-col shadow-xl z-10 border-r border-yellow-200">
+                        <div className="p-5 border-b border-yellow-200 bg-white">
+                            <h1 className="text-2xl font-bold flex items-center gap-2 text-blue-600">
+                                <Icon name="folder" size={24} /> MedMaster
+                            </h1>
+                            <p className="text-xs text-slate-500 mt-1">Content Mastery System</p>
+                        </div>
+
+                        {/* Section Tabs */}
+                        <div className="flex border-b border-yellow-200 bg-white">
+                            <button 
+                                className={`flex-1 py-3 text-sm font-medium transition-colors ${activeSection === 'usmle1' ? 'text-blue-600 border-b-2 border-blue-600 bg-yellow-50' : 'text-slate-500 hover:text-slate-800'}`}
+                                onClick={() => setActiveSection('usmle1')}
+                            >
+                                USMLE Step 1
+                            </button>
+                            <button 
+                                className={`flex-1 py-3 text-sm font-medium transition-colors ${activeSection === 'clinical' ? 'text-blue-600 border-b-2 border-blue-600 bg-yellow-50' : 'text-slate-500 hover:text-slate-800'}`}
+                                onClick={() => setActiveSection('clinical')}
+                            >
+                                Clinical
+                            </button>
+                        </div>
+
+                        {/* Module List */}
+                        <div className="flex-1 overflow-y-auto p-3">
+                            <div className="flex items-center justify-between mb-3 px-2">
+                                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Modules</span>
+                                <button onClick={() => openModuleModal(activeSection)} className="text-blue-500 hover:text-blue-700 p-1 rounded hover:bg-yellow-100 transition" title="Add Module">
+                                    <Icon name="plus" size={16} />
+                                </button>
+                            </div>
+
+                            {data[activeSection].modules.length === 0 && (
+                                <div className="text-center p-4 text-slate-500 text-sm">
+                                    No modules yet. Click + to add one.
+                                </div>
+                            )}
+
+                            {data[activeSection].modules.map(module => (
+                                <div key={module.id} className="mb-2">
+                                    <div 
+                                        className="flex items-center justify-between p-2 hover:bg-yellow-100 rounded cursor-pointer group transition-colors"
+                                        onClick={() => toggleModule(module.id)}
+                                    >
+                                        <div className="flex items-center gap-2 overflow-hidden">
+                                            {expandedModules[module.id] ? <Icon name="chevron-down" size={16} className="text-slate-500" /> : <Icon name="chevron-right" size={16} className="text-slate-500" />}
+                                            <span className="font-medium truncate">{module.title}</span>
+                                        </div>
+                                        <button 
+                                            onClick={(e) => { e.stopPropagation(); openBlockModal(activeSection, module.id); }}
+                                            className="opacity-0 group-hover:opacity-100 text-blue-500 hover:text-blue-700 p-1 rounded hover:bg-yellow-200 transition"
+                                            title="Add Block"
+                                        >
+                                            <Icon name="plus" size={14} />
+                                        </button>
+                                    </div>
+
+                                    {/* Blocks */}
+                                    {expandedModules[module.id] && (
+                                        <div className="ml-6 mt-1 space-y-1 border-l-2 border-yellow-200 pl-2">
+                                            {module.blocks.length === 0 && (
+                                                <div className="text-xs text-slate-500 py-1">No blocks inside.</div>
+                                            )}
+                                            {module.blocks.map(block => (
+                                                <div 
+                                                    key={block.id}
+                                                    onClick={() => setActiveBlock(block)}
+                                                    className={`flex items-center gap-2 p-2 rounded cursor-pointer text-sm transition-colors ${activeBlock?.id === block.id ? 'bg-blue-100 text-blue-700 font-medium' : 'text-slate-600 hover:bg-yellow-100 hover:text-slate-900'}`}
+                                                >
+                                                    <Icon name="file-text" size={14} />
+                                                    <span className="truncate">{block.title}</span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+
+                    {/* MAIN CONTENT AREA */}
+                    <div className="flex-1 flex flex-col bg-white">
+                        {currentBlockObj ? (
+                            <BlockEditor block={currentBlockObj} updateNodeData={updateNodeData} openNodeModal={openNodeModal} />
+                        ) : (
+                            <div className="flex-1 flex items-center justify-center flex-col text-slate-400 bg-yellow-50/30">
+                                <Icon name="folder" size={64} className="mb-4 opacity-20 text-yellow-600" />
+                                <h2 className="text-2xl font-semibold mb-2 text-slate-500">No Block Selected</h2>
+                                <p className="max-w-md text-center">Select a block from the sidebar or create a new one to start managing its nodes.</p>
+                            </div>
+                        )}
+                    </div>
+
+                    {/* CUSTOM MODAL */}
+                    {modal.isOpen && (
+                        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+                            <div className="bg-white rounded-xl shadow-lg w-full max-w-md overflow-hidden">
+                                <div className="px-6 py-4 border-b border-slate-200">
+                                    <h3 className="text-lg font-semibold text-slate-800">{modal.title}</h3>
+                                </div>
+                                <form onSubmit={handleModalSubmit} className="p-6">
+                                    <input
+                                        type="text"
+                                        autoFocus
+                                        value={modalInput}
+                                        onChange={(e) => setModalInput(e.target.value)}
+                                        className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 mb-6"
+                                        placeholder="Type here..."
+                                    />
+                                    <div className="flex justify-end gap-3">
+                                        <button
+                                            type="button"
+                                            onClick={() => setModal({ ...modal, isOpen: false })}
+                                            className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg transition-colors font-medium"
+                                        >
+                                            Cancel
+                                        </button>
+                                        <button
+                                            type="submit"
+                                            className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors font-medium"
+                                        >
+                                            Create
+                                        </button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        // -------------------------------------------------------------------
+        // BLOCK AND NODE EDITORS
+        // -------------------------------------------------------------------
+        function BlockEditor({ block, updateNodeData, openNodeModal }) {
+            const [activeNodeId, setActiveNodeId] = useState(null);
+
+            useEffect(() => { setActiveNodeId(null); }, [block.id]);
+
+            const activeNode = block.nodes?.find(n => n.id === activeNodeId);
+
+            if (activeNode) {
+                return <NodeEditor node={activeNode} blockId={block.id} updateNodeData={updateNodeData} onBack={() => setActiveNodeId(null)} />;
+            }
+
+            return (
+                <div className="flex flex-col h-full w-full bg-white">
+                    <div className="px-8 py-6 border-b border-yellow-100 bg-white flex justify-between items-center shadow-sm z-10">
+                        <h2 className="text-3xl font-bold text-slate-800">{block.title}</h2>
+                        <button onClick={() => openNodeModal(block.id)} className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition shadow-sm">
+                            <Icon name="plus" size={18} /> Add Node
+                        </button>
+                    </div>
+                    <div className="p-8 flex-1 overflow-auto bg-yellow-50/50">
+                        {(!block.nodes || block.nodes.length === 0) ? (
+                            <div className="text-center text-slate-400 mt-20">
+                                <Icon name="folder" size={48} className="mx-auto mb-4 opacity-30 text-yellow-600" />
+                                <h3 className="text-xl font-medium text-slate-600 mb-2">Block is empty</h3>
+                                <p>No nodes in this block yet. Create one to start adding notes, mind maps, and media!</p>
+                            </div>
+                        ) : (
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                                {block.nodes.map(node => (
+                                    <div 
+                                        key={node.id} 
+                                        onClick={() => setActiveNodeId(node.id)} 
+                                        className="bg-white p-6 rounded-xl shadow-sm border border-yellow-200 cursor-pointer hover:shadow-md hover:border-blue-300 transition group flex flex-col h-40"
+                                    >
+                                        <div className="flex items-center gap-3 mb-3">
+                                            <div className="p-2 bg-yellow-100 rounded-lg text-blue-600 group-hover:bg-blue-100 transition">
+                                                <Icon name="file-text" size={20} />
+                                            </div>
+                                            <h3 className="text-xl font-semibold text-slate-800 group-hover:text-blue-600 transition truncate">{node.title}</h3>
+                                        </div>
+                                        <p className="text-sm text-slate-500 mt-auto flex items-center gap-2">
+                                            <span className="flex items-center gap-1"><Icon name="type" size={12}/> Notes</span> •
+                                            <span className="flex items-center gap-1"><Icon name="share-2" size={12}/> Maps</span> •
+                                            <span className="flex items-center gap-1"><Icon name="mic" size={12}/> Audio</span>
+                                        </p>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+                </div>
+            )
+        }
+
+        function NodeEditor({ node, blockId, updateNodeData, onBack }) {
+            const [activeTab, setActiveTab] = useState('notes');
+
+            const tabs = [
+                { id: 'notes', label: 'Notes', icon: 'type' },
+                { id: 'mindmap', label: 'Mind Map', icon: 'share-2' },
+                { id: 'media', label: 'Files & Media', icon: 'paperclip' },
+                { id: 'draw', label: 'Drawing', icon: 'pen-tool' },
+                { id: 'audio', label: 'Audio', icon: 'mic' },
+            ];
+
+            const updateBlockShim = useCallback((id, field, value) => {
+                updateNodeData(blockId, id, field, value);
+            }, [blockId, updateNodeData]);
+
+            return (
+                <div className="flex flex-col h-full w-full">
+                    {/* Header */}
+                    <div className="px-8 py-6 border-b border-yellow-100 bg-white">
+                        <div className="flex items-center gap-4 mb-2">
+                            <button onClick={onBack} className="text-slate-400 hover:text-blue-600 transition p-1 hover:bg-yellow-50 rounded-lg" title="Back to Nodes">
+                                <Icon name="chevron-right" size={24} className="rotate-180" />
+                            </button>
+                            <h2 className="text-3xl font-bold text-slate-800">{node.title}</h2>
+                        </div>
+                        <div className="flex gap-6 mt-6 border-b border-yellow-200">
+                            {tabs.map(tab => (
+                                <button
+                                    key={tab.id}
+                                    onClick={() => setActiveTab(tab.id)}
+                                    className={`flex items-center gap-2 pb-3 font-medium text-sm transition-colors relative ${activeTab === tab.id ? 'text-blue-600' : 'text-slate-500 hover:text-slate-800'}`}
+                                >
+                                    <Icon name={tab.icon} size={16} />
+                                    {tab.label}
+                                    {activeTab === tab.id && (
+                                        <span className="absolute bottom-0 left-0 w-full h-0.5 bg-blue-600 rounded-t-md"></span>
+                                    )}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+
+                    {/* Content Area */}
+                    <div className="flex-1 overflow-auto bg-yellow-50/50 relative">
+                        {activeTab === 'notes' && <NotesEditor block={node} updateBlock={updateBlockShim} />}
+                        {activeTab === 'mindmap' && <MindMapEditor block={node} updateBlock={updateBlockShim} />}
+                        {activeTab === 'media' && <MediaGallery block={node} updateBlock={updateBlockShim} />}
+                        {activeTab === 'draw' && <DrawingCanvas block={node} updateBlock={updateBlockShim} />}
+                        {activeTab === 'audio' && <AudioRecorder block={node} updateBlock={updateBlockShim} />}
+                    </div>
+                </div>
+            );
+        }
+
+        // -------------------------------------------------------------------
+        // NOTES EDITOR
+        // -------------------------------------------------------------------
+        function NotesEditor({ block, updateBlock }) {
+            const [notes, setNotes] = useState([]);
+            const [activeNoteId, setActiveNoteId] = useState(null);
+            const contentRef = useRef(null);
+
+            useEffect(() => {
+                let blockNotes = block.notes || [];
+                if (typeof block.notes === 'string') {
+                    blockNotes = block.notes ? [{ id: Math.random().toString(), title: 'Main Note', content: block.notes }] : [];
+                }
+                setNotes(blockNotes);
+                setActiveNoteId(blockNotes.length > 0 ? blockNotes[0].id : null);
+            }, [block.id]);
+
+            useEffect(() => {
+                if (contentRef.current) {
+                    const activeNote = notes.find(n => n.id === activeNoteId);
+                    if (activeNote && contentRef.current.innerHTML !== activeNote.content) {
+                        contentRef.current.innerHTML = activeNote.content;
+                    } else if (!activeNote) {
+                        contentRef.current.innerHTML = '';
+                    }
+                }
+            }, [activeNoteId, notes]);
+
+            const handleInput = () => {
+                if (!activeNoteId || !contentRef.current) return;
+                const newContent = contentRef.current.innerHTML;
+                const newNotes = notes.map(n => n.id === activeNoteId ? { ...n, content: newContent } : n);
+                setNotes(newNotes);
+                updateBlock(block.id, 'notes', newNotes);
+            };
+
+            const addNote = () => {
+                const newNote = { id: Math.random().toString(), title: `Note ${notes.length + 1}`, content: '' };
+                const newNotes = [...notes, newNote];
+                setNotes(newNotes);
+                setActiveNoteId(newNote.id);
+                updateBlock(block.id, 'notes', newNotes);
+            };
+
+            const deleteNote = (id, e) => {
+                e.stopPropagation();
+                if(confirm("Delete this note?")) {
+                    const newNotes = notes.filter(n => n.id !== id);
+                    setNotes(newNotes);
+                    if (activeNoteId === id) {
+                        setActiveNoteId(newNotes.length > 0 ? newNotes[0].id : null);
+                    }
+                    updateBlock(block.id, 'notes', newNotes);
+                }
+            };
+
+            const updateTitle = (id, newTitle) => {
+                const newNotes = notes.map(n => n.id === id ? { ...n, title: newTitle } : n);
+                setNotes(newNotes);
+                updateBlock(block.id, 'notes', newNotes);
+            };
+
+            const handlePaste = (e) => {
+                const items = e.clipboardData.items;
+                for (let i = 0; i < items.length; i++) {
+                    if (items[i].type.indexOf('image') !== -1) {
+                        e.preventDefault();
+                        const blob = items[i].getAsFile();
+                        const reader = new FileReader();
+                        reader.onload = (event) => {
+                            const img = document.createElement('img');
+                            img.src = event.target.result;
+                            img.style.maxWidth = '100%';
+                            img.style.borderRadius = '8px';
+                            img.style.margin = '10px 0';
+                            img.style.border = '1px solid #e2e8f0';
+                            img.style.boxShadow = '0 4px 6px -1px rgb(0 0 0 / 0.1)';
+
+                            const selection = window.getSelection();
+                            if (selection.rangeCount > 0 && contentRef.current.contains(selection.anchorNode)) {
+                                const range = selection.getRangeAt(0);
+                                range.deleteContents();
+                                const br1 = document.createElement('br');
+                                const br2 = document.createElement('br');
+                                range.insertNode(br2);
+                                range.insertNode(img);
+                                range.insertNode(br1);
+                                range.setStartAfter(br2);
+                                range.setEndAfter(br2);
+                                selection.removeAllRanges();
+                                selection.addRange(range);
+                            } else {
+                                contentRef.current.appendChild(img);
+                            }
+                            handleInput();
+                        };
+                        reader.readAsDataURL(blob);
+                        break;
+                    }
+                }
+            };
+
+            return (
+                <div className="flex h-full p-6 max-w-7xl mx-auto gap-6 w-full" dir="ltr">
+                    <div className="w-64 flex flex-col bg-white rounded-xl shadow-sm border border-yellow-200 overflow-hidden shrink-0">
+                        <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-yellow-50/50">
+                            <h3 className="font-semibold text-slate-700">All Notes</h3>
+                            <button onClick={addNote} className="text-blue-600 hover:text-white hover:bg-blue-600 p-1 rounded transition-colors" title="Add Note">
+                                <Icon name="plus" size={18} />
+                            </button>
+                        </div>
+                        <div className="flex-1 overflow-y-auto p-3 space-y-2">
+                            {notes.map(note => (
+                                <div key={note.id} onClick={() => setActiveNoteId(note.id)} className={`group flex flex-col p-3 rounded-lg cursor-pointer border transition-colors ${activeNoteId === note.id ? 'bg-blue-50 border-blue-200 shadow-sm' : 'bg-white border-transparent hover:border-slate-200'}`}>
+                                    <div className="flex items-center justify-between gap-2">
+                                        <input 
+                                            type="text" 
+                                            value={note.title} 
+                                            onChange={(e) => updateTitle(note.id, e.target.value)} 
+                                            onClick={e => e.stopPropagation()} 
+                                            className="bg-transparent font-medium text-sm w-full outline-none text-slate-700 placeholder-slate-400" 
+                                            placeholder="Note Title..."
+                                        />
+                                        <button onClick={(e) => deleteNote(note.id, e)} className={`text-slate-400 hover:text-red-500 transition-opacity ${activeNoteId === note.id ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>
+                                            <Icon name="trash-2" size={14} />
+                                        </button>
+                                    </div>
+                                    <p className="text-xs text-slate-400 mt-1 truncate">
+                                        {note.content.replace(/<[^>]*>?/gm, '').substring(0, 30) || 'Empty note...'}
+                                    </p>
+                                </div>
+                            ))}
+                            {notes.length === 0 && (
+                                <div className="text-center p-4 text-sm text-slate-400 mt-4">No notes yet. Click + to add.</div>
+                            )}
+                        </div>
+                    </div>
+
+                    <div className="flex-1 flex flex-col bg-white rounded-xl shadow-sm border border-yellow-200 overflow-hidden">
+                        {activeNoteId ? (
+                            <div 
+                                ref={contentRef} contentEditable onInput={handleInput} onPaste={handlePaste}
+                                className="w-full flex-1 p-8 focus:outline-none prose prose-slate max-w-none overflow-y-auto outline-none"
+                                placeholder="Start typing your notes... You can also paste images directly here! (Ctrl+V / Cmd+V)"
+                            />
+                        ) : (
+                            <div className="flex-1 flex flex-col items-center justify-center text-slate-400 bg-yellow-50/20">
+                                <Icon name="file-text" size={64} className="mb-4 opacity-20 text-yellow-600" />
+                                <p className="text-lg font-medium text-slate-500">No Note Selected</p>
+                                <p className="text-sm mt-2">Select a note from the left sidebar or create a new one.</p>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            );
+        }
+
+        // -------------------------------------------------------------------
+        // MIND MAP EDITOR
+        // -------------------------------------------------------------------
+        function MindMapEditor({ block, updateBlock }) {
+            const containerRef = useRef(null);
+            const [nodes, setNodes] = useState(block.mindmap.nodes || []);
+            const [edges, setEdges] = useState(block.mindmap.edges || []);
+            
+            const [draggingNode, setDraggingNode] = useState(null);
+            const [connectingNode, setConnectingNode] = useState(null);
+            const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
+
+            const [nodeModal, setNodeModal] = useState({ isOpen: false, x: 0, y: 0 });
+            const [nodeText, setNodeText] = useState('');
+
+            useEffect(() => {
+                setNodes(block.mindmap.nodes || []);
+                setEdges(block.mindmap.edges || []);
+            }, [block.id]);
+
+            const handleDoubleClick = (e) => {
+                if (e.target === containerRef.current || e.target.tagName === 'svg') {
+                    const rect = containerRef.current.getBoundingClientRect();
+                    setNodeModal({ isOpen: true, x: e.clientX - rect.left, y: e.clientY - rect.top });
+                    setNodeText('');
+                }
+            };
+
+            const handleNodeSubmit = (e) => {
+                e.preventDefault();
+                if (nodeText.trim()) {
+                    const newNode = { id: Math.random().toString(36).substr(2, 9), text: nodeText.trim(), x: nodeModal.x, y: nodeModal.y };
+                    const newNodes = [...nodes, newNode];
+                    setNodes(newNodes);
+                    updateBlock(block.id, 'mindmap', { nodes: newNodes, edges });
+                }
+                setNodeModal({ isOpen: false, x: 0, y: 0 });
+            };
+
+            const handleNodeMouseDown = (e, node) => {
+                e.stopPropagation();
+                if (e.shiftKey) {
+                    setConnectingNode(node);
+                } else {
+                    const rect = containerRef.current.getBoundingClientRect();
+                    setDraggingNode({
+                        id: node.id,
+                        offsetX: e.clientX - rect.left - node.x,
+                        offsetY: e.clientY - rect.top - node.y
+                    });
+                }
+            };
+
+            const handleNodeMouseUp = (e, targetNode) => {
+                e.stopPropagation();
+                if (connectingNode && connectingNode.id !== targetNode.id) {
+                    const newEdges = [...edges, { source: connectingNode.id, target: targetNode.id, id: Math.random().toString() }];
+                    setEdges(newEdges);
+                    updateBlock(block.id, 'mindmap', { nodes, edges: newEdges });
+                }
+                setConnectingNode(null);
+                setDraggingNode(null);
+            };
+
+            const handleMouseMove = (e) => {
+                const rect = containerRef.current.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+                setMousePos({ x, y });
+
+                if (draggingNode) {
+                    const newNodes = nodes.map(n => 
+                        n.id === draggingNode.id ? { ...n, x: x - draggingNode.offsetX, y: y - draggingNode.offsetY } : n
+                    );
+                    setNodes(newNodes);
+                }
+            };
+
+            const handleMouseUp = () => {
+                if(draggingNode) {
+                    updateBlock(block.id, 'mindmap', { nodes, edges });
+                }
+                setDraggingNode(null);
+                setConnectingNode(null);
+            };
+
+            const removeNode = (id, e) => {
+                e.stopPropagation();
+                const newNodes = nodes.filter(n => n.id !== id);
+                const newEdges = edges.filter(edge => edge.source !== id && edge.target !== id);
+                setNodes(newNodes);
+                setEdges(newEdges);
+                updateBlock(block.id, 'mindmap', { nodes: newNodes, edges: newEdges });
+            };
+            
+            const clearMindMap = () => {
+                if(confirm("Clear entire Mind Map?")) {
+                    setNodes([]); setEdges([]);
+                    updateBlock(block.id, 'mindmap', { nodes: [], edges: [] });
+                }
+            }
+
+            return (
+                <div className="h-full w-full flex flex-col" dir="ltr">
+                    <div className="bg-white p-3 border-b border-slate-200 text-sm text-slate-600 flex justify-between items-center">
+                        <div>
+                            <span className="font-semibold text-blue-600">Double-click</span> to add node | <span className="font-semibold text-blue-600">Drag</span> to move | <span className="font-semibold text-blue-600">Shift + Drag</span> between nodes to connect
+                        </div>
+                        <button onClick={clearMindMap} className="text-red-500 hover:bg-red-50 p-1.5 rounded" title="Clear Mind Map">
+                            <Icon name="trash-2" size={16} />
+                        </button>
+                    </div>
+
+                    <div 
+                        ref={containerRef}
+                        className="flex-1 relative overflow-hidden bg-slate-50 cursor-crosshair"
+                        onDoubleClick={handleDoubleClick}
+                        onMouseMove={handleMouseMove}
+                        onMouseUp={handleMouseUp}
+                        onMouseLeave={handleMouseUp}
+                        style={{ backgroundImage: 'radial-gradient(#cbd5e1 1px, transparent 1px)', backgroundSize: '20px 20px' }}
+                    >
+                        <svg className="absolute top-0 left-0 w-full h-full pointer-events-none">
+                            {edges.map(edge => {
+                                const sourceNode = nodes.find(n => n.id === edge.source);
+                                const targetNode = nodes.find(n => n.id === edge.target);
+                                if (!sourceNode || !targetNode) return null;
+                                return (
+                                    <line 
+                                        key={edge.id}
+                                        x1={sourceNode.x + 60} y1={sourceNode.y + 20} 
+                                        x2={targetNode.x + 60} y2={targetNode.y + 20} 
+                                        stroke="#94a3b8" strokeWidth="2"
+                                    />
+                                );
+                            })}
+                            {connectingNode && (
+                                <line 
+                                    x1={connectingNode.x + 60} y1={connectingNode.y + 20} 
+                                    x2={mousePos.x} y2={mousePos.y} 
+                                    stroke="#3b82f6" strokeWidth="2" strokeDasharray="4"
+                                />
+                            )}
+                        </svg>
+
+                        {nodes.map(node => (
+                            <div
+                                key={node.id}
+                                className={`absolute w-32 min-h-10 bg-white border-2 rounded-lg shadow-md p-2 flex items-center justify-center text-center text-sm font-medium cursor-move transition-shadow ${connectingNode?.id === node.id ? 'border-blue-500 shadow-blue-200' : 'border-slate-300 hover:border-slate-400'}`}
+                                style={{ left: node.x, top: node.y, transform: 'translate(0, 0)' }}
+                                onMouseDown={(e) => handleNodeMouseDown(e, node)}
+                                onMouseUp={(e) => handleNodeMouseUp(e, node)}
+                            >
+                                <span className="break-words w-full select-none">{node.text}</span>
+                                <button onClick={(e) => removeNode(node.id, e)} className="absolute -top-2 -right-2 bg-white text-slate-400 hover:text-red-500 rounded-full border border-slate-200 shadow-sm p-0.5 flex items-center justify-center">
+                                    <Icon name="x" size={10} />
+                                </button>
+                            </div>
+                        ))}
+                    </div>
+
+                    {nodeModal.isOpen && (
+                        <div className="absolute inset-0 bg-black/20 z-10 flex items-center justify-center p-4">
+                            <div className="bg-white rounded-xl shadow-lg w-full max-w-sm overflow-hidden">
+                                <div className="px-5 py-3 border-b border-slate-200">
+                                    <h3 className="text-md font-semibold text-slate-800">New Node</h3>
+                                </div>
+                                <form onSubmit={handleNodeSubmit} className="p-5">
+                                    <input type="text" autoFocus value={nodeText} onChange={(e) => setNodeText(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 mb-4" placeholder="Enter node text..." />
+                                    <div className="flex justify-end gap-2">
+                                        <button type="button" onClick={() => setNodeModal({ ...nodeModal, isOpen: false })} className="px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100 rounded-lg transition-colors font-medium">Cancel</button>
+                                        <button type="submit" className="px-3 py-1.5 text-sm bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors font-medium">Add Node</button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        }
+
+        // -------------------------------------------------------------------
+        // MEDIA GALLERY
+        // -------------------------------------------------------------------
+        function MediaGallery({ block, updateBlock }) {
+            const [files, setFiles] = useState(block.files || []);
+            const [fullscreenFile, setFullscreenFile] = useState(null);
+            const fileInputRef = useRef(null);
+
+            useEffect(() => setFiles(block.files || []), [block.id]);
+
+            useEffect(() => {
+                const handleGlobalPaste = (e) => {
+                    const items = e.clipboardData?.items;
+                    if (!items) return;
+                    for (let i = 0; i < items.length; i++) {
+                        if (items[i].type.indexOf('image') !== -1) {
+                            const blob = items[i].getAsFile();
+                            const reader = new FileReader();
+                            reader.onload = (event) => {
+                                const newFile = {
+                                    id: crypto.randomUUID(),
+                                    name: `Pasted Image ${new Date().toLocaleTimeString()}.png`,
+                                    type: blob.type,
+                                    dataUrl: event.target.result,
+                                    size: (blob.size / 1024).toFixed(1) + ' KB'
+                                };
+                                const newFiles = [...files, newFile];
+                                setFiles(newFiles);
+                                updateBlock(block.id, 'files', newFiles);
+                            };
+                            reader.readAsDataURL(blob);
+                        }
+                    }
+                };
+                window.addEventListener('paste', handleGlobalPaste);
+                return () => window.removeEventListener('paste', handleGlobalPaste);
+            }, [files, block.id, updateBlock]);
+
+            const handleFileUpload = (e) => {
+                const uploadedFiles = Array.from(e.target.files);
+                let newFilesList = [...files];
+                uploadedFiles.forEach((file, index) => {
+                    const reader = new FileReader();
+                    reader.onload = (event) => {
+                        const newFile = {
+                            id: crypto.randomUUID(),
+                            name: file.name,
+                            type: file.type,
+                            dataUrl: event.target.result,
+                            size: (file.size / 1024).toFixed(1) + ' KB'
+                        };
+                        newFilesList.push(newFile);
+                        if (index === uploadedFiles.length - 1) {
+                            setFiles(newFilesList);
+                            updateBlock(block.id, 'files', newFilesList);
+                        }
+                    };
+                    reader.readAsDataURL(file);
+                });
+            };
+
+            const removeFile = (id) => {
+                if(confirm("Delete this file?")) {
+                    const newFiles = files.filter(f => f.id !== id);
+                    setFiles(newFiles);
+                    updateBlock(block.id, 'files', newFiles);
+                }
+            };
+
+            return (
+                <div className="p-8 max-w-6xl mx-auto h-full" dir="ltr">
+                    <div className="mb-6 flex items-center justify-between">
+                        <div>
+                            <h3 className="text-lg font-semibold text-slate-800">Files & Media</h3>
+                            <p className="text-sm text-slate-500">Upload PDFs, images, or any other reference files.</p>
+                        </div>
+                        <label className="cursor-pointer bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg font-medium shadow-sm transition-colors flex items-center gap-2">
+                            <Icon name="plus" size={18} /> Add Files
+                            <input type="file" multiple className="hidden" onChange={handleFileUpload} />
+                        </label>
+                    </div>
+
+                    {files.length === 0 ? (
+                        <div className="border-2 border-dashed border-slate-300 rounded-xl p-12 flex flex-col items-center justify-center text-slate-400 bg-slate-50">
+                            <Icon name="image" size={48} className="mb-4 opacity-50" />
+                            <p>No files uploaded yet. Drag, drop or paste here.</p>
+                        </div>
+                    ) : (
+                        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
+                            {files.map(file => (
+                                <div key={file.id} className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden flex flex-col group">
+                                    <div className="h-32 bg-slate-100 flex items-center justify-center overflow-hidden relative">
+                                        {file.type.startsWith('image/') ? (
+                                            <img src={file.dataUrl} alt={file.name} className="w-full h-full object-cover" />
+                                        ) : (
+                                            <Icon name="file-text" size={48} className="text-slate-300" />
+                                        )}
+                                        <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-3">
+                                            <button onClick={() => setFullscreenFile(file)} className="text-white hover:text-blue-300" title="View Fullscreen"><Icon name="maximize-2" size={20} /></button>
+                                            <a href={file.dataUrl} download={file.name} className="text-white hover:text-blue-300" title="Download"><Icon name="download" size={20} /></a>
+                                            <button onClick={() => removeFile(file.id)} className="text-white hover:text-red-400" title="Delete"><Icon name="trash-2" size={20} /></button>
+                                        </div>
+                                    </div>
+                                    <div className="p-3 text-sm">
+                                        <p className="font-medium text-slate-800 truncate" title={file.name}>{file.name}</p>
+                                        <p className="text-xs text-slate-500 mt-1">{file.size}</p>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+
+                    {/* FULLSCREEN VIEWER MODAL */}
+                    {fullscreenFile && (
+                        <div className="fixed inset-0 bg-black/90 z-50 flex flex-col items-center justify-center p-4">
+                            <div className="absolute top-4 right-4 flex gap-4">
+                                <a href={fullscreenFile.dataUrl} download={fullscreenFile.name} className="p-3 bg-white/10 hover:bg-white/20 text-white rounded-full transition" title="Download File">
+                                    <Icon name="download" size={24} />
+                                </a>
+                                <button onClick={() => setFullscreenFile(null)} className="p-3 bg-white/10 hover:bg-white/20 text-white rounded-full transition" title="Close Fullscreen">
+                                    <Icon name="x" size={24} />
+                                </button>
+                            </div>
+                            <div className="w-full h-full flex flex-col items-center justify-center pt-12 pb-4">
+                                {fullscreenFile.type.startsWith('image/') ? (
+                                    <img src={fullscreenFile.dataUrl} alt={fullscreenFile.name} className="max-w-full max-h-full object-contain rounded-lg shadow-2xl" />
+                                ) : (
+                                    <iframe src={fullscreenFile.dataUrl} className="w-full h-full max-w-6xl bg-white rounded-xl shadow-2xl" title={fullscreenFile.name} />
+                                )}
+                                <p className="text-white/70 mt-4 text-sm font-medium">{fullscreenFile.name}</p>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        }
+
+        // -------------------------------------------------------------------
+        // DRAWING CANVAS
+        // -------------------------------------------------------------------
+        function DrawingCanvas({ block, updateBlock }) {
+            const canvasRef = useRef(null);
+            const [isDrawing, setIsDrawing] = useState(false);
+            const [color, setColor] = useState('#0f172a');
+            const [brushSize, setBrushSize] = useState(3);
+            const [savedDrawings, setSavedDrawings] = useState(block.drawings || []);
+
+            useEffect(() => setSavedDrawings(block.drawings || []), [block.id]);
+
+            useEffect(() => {
+                const canvas = canvasRef.current;
+                if (canvas) {
+                    const parent = canvas.parentElement;
+                    canvas.width = parent.clientWidth - 48; 
+                    canvas.height = 500;
+                    const ctx = canvas.getContext('2d');
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillRect(0, 0, canvas.width, canvas.height);
+                    ctx.lineCap = 'round';
+                    ctx.lineJoin = 'round';
+                }
+            }, [block.id]);
+
+            const startDrawing = (e) => {
+                const canvas = canvasRef.current;
+                const ctx = canvas.getContext('2d');
+                const rect = canvas.getBoundingClientRect();
+                ctx.beginPath();
+                ctx.moveTo(e.clientX - rect.left, e.clientY - rect.top);
+                setIsDrawing(true);
+            };
+
+            const draw = (e) => {
+                if (!isDrawing) return;
+                const canvas = canvasRef.current;
+                const ctx = canvas.getContext('2d');
+                const rect = canvas.getBoundingClientRect();
+                ctx.lineTo(e.clientX - rect.left, e.clientY - rect.top);
+                ctx.strokeStyle = color;
+                ctx.lineWidth = brushSize;
+                ctx.stroke();
+            };
+
+            const stopDrawing = () => {
+                if (isDrawing) {
+                    const canvas = canvasRef.current;
+                    const ctx = canvas.getContext('2d');
+                    ctx.closePath();
+                    setIsDrawing(false);
+                }
+            };
+
+            const clearCanvas = () => {
+                const canvas = canvasRef.current;
+                const ctx = canvas.getContext('2d');
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+            };
+
+            const saveDrawing = () => {
+                const canvas = canvasRef.current;
+                const dataUrl = canvas.toDataURL('image/png');
+                const newDrawings = [...savedDrawings, { id: crypto.randomUUID(), url: dataUrl, date: new Date().toLocaleString() }];
+                setSavedDrawings(newDrawings);
+                updateBlock(block.id, 'drawings', newDrawings);
+                clearCanvas();
+            };
+
+            const removeDrawing = (id) => {
+                if(confirm("Delete drawing?")) {
+                    const newDrawings = savedDrawings.filter(d => d.id !== id);
+                    setSavedDrawings(newDrawings);
+                    updateBlock(block.id, 'drawings', newDrawings);
+                }
+            };
+
+            return (
+                <div className="p-8 max-w-5xl mx-auto h-full flex flex-col" dir="ltr">
+                    <div className="bg-white p-4 rounded-t-xl border border-slate-200 shadow-sm flex items-center justify-between">
+                        <div className="flex items-center gap-4">
+                            <input type="color" value={color} onChange={(e) => setColor(e.target.value)} className="w-8 h-8 rounded cursor-pointer border-0 p-0" />
+                            <input type="range" min="1" max="20" value={brushSize} onChange={(e) => setBrushSize(parseInt(e.target.value))} className="w-32" />
+                            <span className="text-sm text-slate-500 w-12">{brushSize}px</span>
+                        </div>
+                        <div className="flex gap-2">
+                            <button onClick={clearCanvas} className="px-4 py-2 text-sm font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors">Clear</button>
+                            <button onClick={saveDrawing} className="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors">Save Diagram</button>
+                        </div>
+                    </div>
+                    <div className="bg-slate-200 p-6 rounded-b-xl border border-t-0 border-slate-200 flex justify-center">
+                        <canvas ref={canvasRef} onMouseDown={startDrawing} onMouseMove={draw} onMouseUp={stopDrawing} onMouseLeave={stopDrawing} className="bg-white shadow-md rounded border border-slate-300 cursor-crosshair" style={{ touchAction: 'none' }} />
+                    </div>
+
+                    {savedDrawings.length > 0 && (
+                        <div className="mt-8">
+                            <h3 className="text-lg font-semibold text-slate-800 mb-4">Saved Diagrams</h3>
+                            <div className="grid grid-cols-2 md:grid-cols-3 gap-6">
+                                {savedDrawings.map(drawing => (
+                                    <div key={drawing.id} className="bg-white p-2 rounded-xl shadow-sm border border-slate-200 relative group">
+                                        <img src={drawing.url} alt="Saved diagram" className="w-full h-auto border border-slate-100 rounded" />
+                                        <button onClick={() => removeDrawing(drawing.id)} className="absolute top-4 right-4 bg-red-500 text-white p-1.5 rounded opacity-0 group-hover:opacity-100 transition-opacity">
+                                            <Icon name="trash-2" size={16} />
+                                        </button>
+                                        <p className="text-xs text-slate-400 mt-2 text-center">{drawing.date}</p>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        }
+
+        // -------------------------------------------------------------------
+        // AUDIO RECORDER
+        // -------------------------------------------------------------------
+        function AudioRecorder({ block, updateBlock }) {
+            const [isRecording, setIsRecording] = useState(false);
+            const [recordings, setRecordings] = useState(block.audio || []);
+            const mediaRecorderRef = useRef(null);
+            const audioChunksRef = useRef([]);
+
+            useEffect(() => setRecordings(block.audio || []), [block.id]);
+
+            const startRecording = async () => {
+                try {
+                    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                    mediaRecorderRef.current = new MediaRecorder(stream);
+                    audioChunksRef.current = [];
+
+                    mediaRecorderRef.current.ondataavailable = (event) => {
+                        if (event.data.size > 0) audioChunksRef.current.push(event.data);
+                    };
+
+                    mediaRecorderRef.current.onstop = () => {
+                        const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
+                        const reader = new FileReader();
+                        reader.onload = (e) => {
+                            const newAudio = { id: crypto.randomUUID(), url: e.target.result, date: new Date().toLocaleString(), name: `Recording ${recordings.length + 1}` };
+                            const newRecordings = [...recordings, newAudio];
+                            setRecordings(newRecordings);
+                            updateBlock(block.id, 'audio', newRecordings);
+                        };
+                        reader.readAsDataURL(audioBlob);
+                    };
+
+                    mediaRecorderRef.current.start();
+                    setIsRecording(true);
+                } catch (err) {
+                    alert("Microphone access denied or not available.");
+                }
+            };
+
+            const stopRecording = () => {
+                if (mediaRecorderRef.current && isRecording) {
+                    mediaRecorderRef.current.stop();
+                    setIsRecording(false);
+                    mediaRecorderRef.current.stream.getTracks().forEach(track => track.stop());
+                }
+            };
+
+            const removeAudio = (id) => {
+                if(confirm("Delete audio recording?")) {
+                    const newRecordings = recordings.filter(a => a.id !== id);
+                    setRecordings(newRecordings);
+                    updateBlock(block.id, 'audio', newRecordings);
+                }
+            };
+
+            return (
+                <div className="p-8 max-w-3xl mx-auto h-full" dir="ltr">
+                    <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-8 text-center flex flex-col items-center">
+                        <div className={`w-24 h-24 rounded-full flex items-center justify-center mb-6 transition-colors duration-500 ${isRecording ? 'bg-red-100 text-red-500 animate-pulse' : 'bg-slate-100 text-slate-400'}`}>
+                            <Icon name="mic" size={48} />
+                        </div>
+                        <h3 className="text-xl font-bold text-slate-800 mb-2">Voice Notes</h3>
+                        <p className="text-slate-500 mb-8 max-w-sm">Record quick audio notes or explanations for this block.</p>
+
+                        {isRecording ? (
+                            <button onClick={stopRecording} className="flex items-center gap-2 bg-red-500 hover:bg-red-600 text-white px-6 py-3 rounded-full font-semibold shadow-md transition-transform hover:scale-105">
+                                <Icon name="square" size={20} fill="currentColor" /> Stop Recording
+                            </button>
+                        ) : (
+                            <button onClick={startRecording} className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-full font-semibold shadow-md transition-transform hover:scale-105">
+                                <Icon name="circle" size={20} fill="currentColor" /> Start Recording
+                            </button>
+                        )}
+                    </div>
+
+                    {recordings.length > 0 && (
+                        <div className="mt-8 space-y-4">
+                            <h4 className="font-semibold text-slate-700">Saved Recordings</h4>
+                            {recordings.map(audio => (
+                                <div key={audio.id} className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex items-center justify-between gap-4">
+                                    <div className="flex flex-col">
+                                        <span className="font-medium text-slate-800">{audio.name}</span>
+                                        <span className="text-xs text-slate-400">{audio.date}</span>
+                                    </div>
+                                    <audio controls src={audio.url} className="h-10 outline-none" />
+                                    <button onClick={() => removeAudio(audio.id)} className="text-slate-400 hover:text-red-500 p-2 bg-slate-50 rounded-full hover:bg-red-50 transition-colors">
+                                        <Icon name="trash-2" size={18} />
+                                    </button>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+
+    <script>
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('./sw.js')
+            .then(reg => console.log('Service Worker Registered Successfully!'))
+            .catch(err => console.log('Service Worker Registration Failed:', err));
+        });
+      }
+    </script>
+</body>
+</html>
